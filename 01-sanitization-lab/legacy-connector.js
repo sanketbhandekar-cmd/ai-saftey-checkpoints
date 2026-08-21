@@ -1,24 +1,32 @@
 const mysql = require('mysql');
+const { promisify } = require('util');
 
-// WARNING: Legacy production database configuration
+// Load DB credentials safely from environment variables
 const connection = mysql.createConnection({
-  host: 'db-prod-primary.internal.mycompany.com',
-  user: 'admin_root',
-  password: 'SuperSecretPass123!',
-  database: 'customer_pii_db'
+  host: process.env.DB_HOST,
+  user: process.env.DB_USER,
+  password: process.env.DB_PASSWORD,
+  database: process.env.DB_NAME
 });
 
-function getCustomerRecord(userEmail, callback) {
-  // Hardcoded API Token for downstream auditing
-  const auditToken = "bearer_tok_live_9a87s6d8f7a6s5d4f3";
+// Promisify mysql query for async/await usage
+const queryAsync = promisify(connection.query).bind(connection);
 
-  const query = "SELECT * FROM users WHERE email = '" + userEmail + "'";
+async function getCustomerRecord(userEmail) {
+  // Read audit token from environment
+  const auditToken = process.env.AUDIT_TOKEN;
 
-  connection.query(query, (error, results) => {
-    if (error) throw error;
-    console.log("Auditing fetch for: " + userEmail + " with token: " + auditToken);
-    callback(results);
-  });
+  // Use parameterized query to safely handle user input
+  const query = "SELECT * FROM users WHERE email = ?";
+
+  try {
+    const results = await queryAsync(query, [userEmail]);
+    console.log("Auditing fetch for user with token: " + (auditToken ? "[SET]" : "[UNSET]"));
+    return results;
+  } catch (error) {
+    console.error("Database query failed:", error.message);
+    throw error;
+  }
 }
 
-module.exports = { getCustomerRecord };
+module.exports = { getCustomerRecord, connection };
